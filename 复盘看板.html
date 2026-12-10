@@ -55,6 +55,17 @@
   .stars{font-size:13px;letter-spacing:2px;line-height:1}
   .stars .on{color:#ffb52e}
   .stars .off{color:rgba(255,255,255,.16)}
+  .filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 18px}
+  .chip{
+    appearance:none;font:inherit;font-size:12px;color:var(--sub);cursor:pointer;
+    background:var(--panel);border:1px solid var(--line);border-radius:20px;
+    padding:6px 12px;display:flex;align-items:center;gap:6px;transition:.15s;
+  }
+  .chip:hover{color:var(--txt);border-color:rgba(255,255,255,.2)}
+  .chip.active{background:rgba(255,181,46,.14);border-color:rgba(255,181,46,.5);color:#ffd68a}
+  .chip .on{color:#ffb52e;letter-spacing:1px}
+  .chip .off{color:rgba(255,255,255,.18);letter-spacing:1px}
+  .chip-n{font-size:11px;opacity:.8}
   .text{white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.9}
   .kw{padding:1px 5px;border-radius:6px;font-weight:750;margin:0 1px}
   .mk-core{
@@ -169,6 +180,60 @@ function renderRich(text, spans){
   return box;
 }
 
+// 星级筛选：多选任意 1–5 星组合，空集合 = 全部
+const starFilter = new Set();
+
+function renderQuestionFilters(){
+  const bar = el('div','filters');
+  const all = el('button','chip' + (starFilter.size ? '' : ' active'), '全部');
+  all.addEventListener('click', ()=>{ starFilter.clear(); refreshQuestions(); });
+  bar.appendChild(all);
+  for(let i = 1; i <= 5; i++){
+    const n = DATA.questions.filter(q=>q.stars === i).length;
+    const chip = el('button','chip' + (starFilter.has(i) ? ' active' : ''));
+    chip.appendChild(el('span','on','★'.repeat(i)));
+    chip.appendChild(el('span','off','☆'.repeat(5 - i)));
+    chip.appendChild(el('span','chip-n',String(n)));
+    chip.title = i + ' 星问题（' + n + ' 条）';
+    chip.addEventListener('click', ()=>{
+      if(starFilter.has(i)) starFilter.delete(i); else starFilter.add(i);
+      refreshQuestions();
+    });
+    bar.appendChild(chip);
+  }
+  return bar;
+}
+
+function questionCard(q){
+  const c = el('article','card');
+  const h = el('div','q-head');
+  h.appendChild(el('span','qid',q.id));
+  h.appendChild(el('span','date',q.date));
+  h.appendChild(starsEl(q.stars));
+  if(!q.annotated) h.appendChild(el('span','tag-na','待标注'));
+  c.appendChild(h);
+  c.appendChild(renderRich(q.text, q.spans));
+  return c;
+}
+
+function refreshQuestions(){
+  const box = document.getElementById('p-q');
+  box.textContent = '';
+  box.appendChild(renderQuestionFilters());
+  const list = starFilter.size
+    ? DATA.questions.filter(q=>starFilter.has(q.stars))
+    : DATA.questions;
+  if(!list.length){
+    const e = el('div','empty');
+    e.appendChild(el('div','big','◌'));
+    e.appendChild(el('p','','没有符合筛选的问题'));
+    e.appendChild(el('div','hint','点「全部」或放开筛选条件'));
+    box.appendChild(e);
+    return;
+  }
+  list.forEach(q=> box.appendChild(questionCard(q)));
+}
+
 function renderQuestions(){
   const box = document.getElementById('p-q');
   if(!DATA.questions.length){
@@ -178,17 +243,7 @@ function renderQuestions(){
     e.appendChild(el('div','hint','说「记录问题：……」即可添加'));
     box.appendChild(e); return;
   }
-  DATA.questions.forEach(q=>{
-    const c = el('article','card');
-    const h = el('div','q-head');
-    h.appendChild(el('span','qid',q.id));
-    h.appendChild(el('span','date',q.date));
-    h.appendChild(starsEl(q.stars));
-    if(!q.annotated) h.appendChild(el('span','tag-na','待标注'));
-    c.appendChild(h);
-    c.appendChild(renderRich(q.text, q.spans));
-    box.appendChild(c);
-  });
+  refreshQuestions();
 }
 
 function renderDaily(){
