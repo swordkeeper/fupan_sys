@@ -12,8 +12,6 @@ import re
 import sys
 from pathlib import Path
 
-from highlight import extract_keywords
-
 
 def _find_root() -> Path:
     """项目根：命令行 --root > 环境变量 FUPAN_ROOT > 自动探测 > E:/fupan_sys。"""
@@ -34,6 +32,7 @@ def _find_root() -> Path:
 ROOT = _find_root()
 Q_FILE = ROOT / "问题记录" / "问题清单.md"
 D_DIR = ROOT / "每日陈述"
+ANNO_FILE = ROOT / "标注" / "annotations.json"
 OUT = ROOT / "复盘看板.html"
 
 QUESTION_RE = re.compile(r"^###\s+Q(\d+)\s*[·\-]\s*(\d{4}-\d{2}-\d{2})\s*$")
@@ -105,15 +104,66 @@ def parse_daily() -> list[dict]:
     return days
 
 
+def load_annotations() -> dict:
+    """读取专家标注文件。标注只存原文片段与级别，不含任何评论或改写。
+
+    结构：
+        {"questions": {"Q001": {"spans": [{"t": "原文片段", "level": "core"}]}},
+         "daily":     {"2026-12-10|15:29": {"spans": [...]}}}
+    """
+    if not ANNO_FILE.exists():
+        return {"questions": {}, "daily": {}}
+    data = json.loads(ANNO_FILE.read_text(encoding="utf-8"))
+    data.setdefault("questions", {})
+    data.setdefault("daily", {})
+    return data
+
+
+def daily_key(date: str, time: str) -> str:
+    return f"{date}|{time}"
+
+
+def apply_spans(text: str, spans: list, where: str, warn: list) -> list:
+    """校验标注片段确实存在于原文中（防止标注漂移），返回可用于渲染的片段。"""
+    out = []
+    for sp in spans or []:
+        term = (sp.get("t") or "").strip()
+        if not term:
+            continue
+        if term not in text:
+            warn.append(f"[标注失配] {where} 中找不到片段：{term!r}")
+            continue
+        out.append({"t": term, "level": "key" if sp.get("level") == "key" else "core"})
+    return out
+
+
 def main():
+    if "--keys" in sys.argv:
+        for q in parse_questions():
+            print(f"questions  {q['id']}")
+        for d in parse_daily():
+            for i, e in enumerate(d["entries"], 1):
+                print(f"daily      {daily_key(d['date'], e['time'])}  ({i})")
+        return
+
+    annotations = load_annotations()
+    warn = []
+
     questions = parse_questions()
-    daily = parse_daily()
-    # 用 highlight 程序为每条记录提取关键词，随数据一起写入页面
     for q in questions:
-        q["keywords"] = extract_keywords(q["text"])
+        q["spans"] = apply_spans(q["text"], annotations["questions"].get(q["id"], {}).get("spans"),
+                                 q["id"], warn)
+        q["annotated"] = bool(q["spans"])
+
+    daily = parse_daily()
     for d in daily:
-        for entry in d["entries"]:
-            entry["keywords"] = extract_keywords(entry["text"])
+        for e in d["entries"]:
+            key = daily_key(d["date"], e["time"])
+            e["spans"] = apply_spans(e["text"], annotations["daily"].get(key, {}).get("spans"),
+                                     key, warn)
+            e["annotated"] = bool(e["spans"])
+
+    all_records = questions + [e for d in daily for e in d["entries"]]
     payload = {
         "questions": questions,
         "daily": daily,
@@ -121,16 +171,21 @@ def main():
             "questions": len(questions),
             "days": len(daily),
             "notes": sum(len(d["entries"]) for d in daily),
-            "keywords": sum(len(q["keywords"]) for q in questions)
-                        + sum(len(e["keywords"]) for d in daily for e in d["entries"]),
+            "marks": sum(len(r["spans"]) for r in all_records),
+            "annotated": sum(1 for r in all_records if r["annotated"]),
+            "total": len(all_records),
         },
     }
     data_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
     html = TEMPLATE.replace("/*__DATA__*/", data_json)
     OUT.write_text(html, encoding="utf-8")
+
+    for w in warn:
+        print(w, file=sys.stderr)
     print(f"OK -> {OUT}")
-    print(f"questions={len(questions)} days={len(daily)} "
-          f"notes={payload['stats']['notes']} keywords={payload['stats']['keywords']}")
+    print(f"questions={payload['stats']['questions']} days={payload['stats']['days']} "
+          f"notes={payload['stats']['notes']} marks={payload['stats']['marks']} "
+          f"annotated={payload['stats']['annotated']}/{payload['stats']['total']}")
 
 
 TEMPLATE = r"""<!DOCTYPE html>
@@ -189,9 +244,15 @@ TEMPLATE = r"""<!DOCTYPE html>
   .date{font-size:12px;color:var(--sub)}
   .text{white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.9}
   .kw{padding:1px 5px;border-radius:6px;font-weight:750;margin:0 1px}
-  .kw-emphasis{color:#ff5c7a;background:rgba(255,92,122,.14);box-shadow:inset 0 -1px 0 rgba(255,92,122,.5)}
-  .kw-number{color:#ffcb6b;background:rgba(255,203,107,.13)}
-  .kw-domain{color:#82d2ff;background:rgba(130,210,255,.12)}
+  .mk-core{
+    color:#ff6b86;font-weight:800;padding:1px 3px;border-radius:5px;
+    background:linear-gradient(transparent 58%,rgba(255,92,122,.22) 58%);
+  }
+  .mk-key{color:#ffc861;font-weight:750;box-shadow:inset 0 -1px 0 rgba(255,200,97,.55)}
+  .tag-na{
+    font-size:11px;color:var(--sub);border:1px dashed var(--line);
+    border-radius:20px;padding:1px 8px;opacity:.75;
+  }
   .legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:16px;font-size:12px;color:var(--sub)}
   .legend .kw{font-size:11px;font-weight:700}
   .daygroup{margin-bottom:30px}
@@ -201,7 +262,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   }
   .daytitle::after{content:"";flex:1;height:1px;background:var(--line)}
   .entry{border-left:2px solid rgba(77,212,172,.45);padding-left:16px;margin:0 0 16px 4px}
-  .etime{font-size:12px;color:var(--sub);font-family:ui-monospace,Consolas,monospace;margin-bottom:4px}
+  .etime{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--sub);font-family:ui-monospace,Consolas,monospace;margin-bottom:4px}
   .empty{
     text-align:center;padding:64px 20px;color:var(--sub);
     border:1px dashed var(--line);border-radius:16px;
@@ -219,10 +280,9 @@ TEMPLATE = r"""<!DOCTYPE html>
     <div class="sub">问题与每日陈述，一处浏览 · 数据来自本地记录文件</div>
     <div class="stats" id="stats"></div>
     <div class="legend" id="legend">
-      <span>关键信息：</span>
-      <span><span class="kw kw-emphasis">强调</span> 重点/注意</span>
-      <span><span class="kw kw-number">120亿</span> 数字金额</span>
-      <span><span class="kw kw-domain">量能</span> 领域术语</span>
+      <span>专家标注：</span>
+      <span><span class="mk-core">核心重点</span> 关键判断 / 结论</span>
+      <span><span class="mk-key">关键细节</span> 支撑性事实 / 标的 / 数值</span>
     </div>
   </header>
 
@@ -234,7 +294,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   <section class="panel active" id="p-q" role="tabpanel"></section>
   <section class="panel" id="p-d" role="tabpanel"></section>
 
-  <footer>由 scripts/build_gallery.py 生成 · 关键信息由 scripts/highlight.py 提取 · 记录变更后重新运行即可刷新</footer>
+  <footer>由 scripts/build_gallery.py 生成 · 重点由专家逐条挑选，存于 标注/annotations.json · 脚本只做渲染</footer>
 </div>
 
 <script>
@@ -250,7 +310,7 @@ function el(tag, cls, text){
 function renderStats(){
   const box = document.getElementById('stats');
   const s = DATA.stats;
-  [['问题', s.questions], ['记录天数', s.days], ['陈述条数', s.notes], ['关键信息', s.keywords]].forEach(([label, val])=>{
+  [['问题', s.questions], ['记录天数', s.days], ['陈述条数', s.notes], ['重点标记', s.marks]].forEach(([label, val])=>{
     const c = el('div','stat');
     c.appendChild(el('b','',String(val)));
     c.appendChild(el('span','',label));
@@ -260,35 +320,30 @@ function renderStats(){
   document.getElementById('bd').textContent = s.notes;
 }
 
-// 安全渲染高亮：用 DOM 节点拼接，绝不拼 innerHTML，防止文本注入
-function textWithKeywords(text, keywords){
+// 渲染专家标注：spans 只含原文片段，用 DOM 节点拼接，绝不拼 innerHTML（防注入）
+function renderRich(text, spans){
   const box = el('div','text');
-  if(!keywords || !keywords.length){ box.textContent = text; return box; }
-  // 按长度降序，长词优先，避免短词抢先匹配子串
-  const kws = keywords.filter(k=>k && k.term).slice().sort((a,b)=>b.term.length-a.term.length);
+  if(!spans || !spans.length){ box.textContent = text; return box; }
+  const hits = [];
+  spans.forEach(s=>{
+    if(!s || !s.t) return;
+    let from = 0, idx;
+    while((idx = text.indexOf(s.t, from)) !== -1){
+      hits.push({start:idx, end:idx + s.t.length, level:(s.level === 'key' ? 'key' : 'core')});
+      from = idx + s.t.length;
+    }
+  });
+  // 按位置排序；同一位置保留更长的片段；重叠片段只保留靠前的
+  hits.sort((a,b)=> a.start - b.start || (b.end - b.start) - (a.end - a.start));
+  const kept = []; let lastEnd = -1;
+  hits.forEach(h=>{ if(h.start >= lastEnd){ kept.push(h); lastEnd = h.end; } });
   let pos = 0;
-  while(pos < text.length){
-    let hit = null;
-    for(const k of kws){
-      const i = text.indexOf(k.term, pos);
-      if(i === pos){ hit = k; break; }               // 从当前位置精确命中
-    }
-    if(!hit){
-      // 没有词正好从 pos 开始，找最近的下一个命中，把中间普通文本先输出
-      let next = text.length, nk = null;
-      for(const k of kws){
-        const i = text.indexOf(k.term, pos);
-        if(i !== -1 && i < next){ next = i; nk = k; }
-      }
-      box.appendChild(document.createTextNode(text.slice(pos, next)));
-      if(nk === null) break;
-      hit = nk;
-      pos = next;
-    }
-    const mk = el('mark','kw kw-' + hit.kind, hit.term);
-    box.appendChild(mk);
-    pos += hit.term.length;
-  }
+  kept.forEach(h=>{
+    if(h.start > pos) box.appendChild(document.createTextNode(text.slice(pos, h.start)));
+    box.appendChild(el('span','mk-' + h.level, text.slice(h.start, h.end)));
+    pos = h.end;
+  });
+  if(pos < text.length) box.appendChild(document.createTextNode(text.slice(pos)));
   return box;
 }
 
@@ -306,8 +361,9 @@ function renderQuestions(){
     const h = el('div','q-head');
     h.appendChild(el('span','qid',q.id));
     h.appendChild(el('span','date',q.date));
+    if(!q.annotated) h.appendChild(el('span','tag-na','待标注'));
     c.appendChild(h);
-    c.appendChild(textWithKeywords(q.text, q.keywords));
+    c.appendChild(renderRich(q.text, q.spans));
     box.appendChild(c);
   });
 }
@@ -326,8 +382,11 @@ function renderDaily(){
     g.appendChild(el('h2','daytitle',d.date));
     d.entries.forEach(en=>{
       const item = el('div','entry');
-      item.appendChild(el('div','etime',en.time));
-      item.appendChild(textWithKeywords(en.text, en.keywords));
+      const eh = el('div','etime');
+      eh.appendChild(document.createTextNode(en.time));
+      if(!en.annotated) eh.appendChild(el('span','tag-na','待标注'));
+      item.appendChild(eh);
+      item.appendChild(renderRich(en.text, en.spans));
       g.appendChild(item);
     });
     box.appendChild(g);

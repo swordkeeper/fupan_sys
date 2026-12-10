@@ -21,6 +21,13 @@
 - 归入任一信息流后，仍按上方铁律在 `docs/互动记录/互动流水.md` 追加一条。
 - 完整协议见 `docs/处理规范/口语精炼与记录协议.md`；需求见 `docs/需求规格/`。
 
+## 重点标注（2026-12-10 用户要求，替代旧方案）
+
+- **旧方案已废弃**：自动词典关键词提取（`scripts/highlight.py`）标出的多是「股票/今天/方向」等无意义字样，用户明确否决并已删除，**禁止恢复**。
+- **现方案**：由**股票研究专家（严估深/研股股）**逐条挑重点，写入 `标注/annotations.json`；`core`=关键判断/结论/表态，`key`=支撑事实/标的/价位/数值/事件节点。
+- 专家**只挑重点**：不改写、不评论、不评价、不总结、不作答；片段必须是原文精确子串。
+- 键：问题 `Q001`；每日 `日期|时间`（`build_gallery.py --keys` 可列出）。协议见 `docs/处理规范/重点标注协议.md`。
+
 ## 项目 Skill
 
 - 自带 skill「M-复盘系统」（技术名 `m-fupan-system`）：源 `skills/m-fupan-system/`，分发包 `skills/dist/m-fupan-system.skill`，安装到 `~/.workbuddy/skills/m-fupan-system/`（脚本 `scripts/install.py`）。触发词记录 + 生成并打开看板，跨电脑随 Git 恢复。详见 `skills/README.md`。
