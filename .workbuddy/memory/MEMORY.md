@@ -24,5 +24,6 @@
 ## 项目 Skill
 
 - 自带 skill「M-复盘系统」（技术名 `m-fupan-system`）：源 `skills/m-fupan-system/`，分发包 `skills/dist/m-fupan-system.skill`，安装到 `~/.workbuddy/skills/m-fupan-system/`（脚本 `scripts/install.py`）。触发词记录 + 生成并打开看板，跨电脑随 Git 恢复。详见 `skills/README.md`。
+- **模式区分（2026-12-10）**：制作/完善系统时不调 skill；用户说「启动系统 / 执行系统」等表示要使用系统时，**默认加载 `m-fupan-system` skill** 辅助执行。分不清时先问一句。互动流水铁律始终生效。
 
 详细规则见根目录 `AGENTS.md`；文档索引见 `docs/README.md`。
