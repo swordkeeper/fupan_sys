@@ -52,7 +52,13 @@
   .q-head,.d-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
   .qid{font-family:ui-monospace,Consolas,monospace;font-size:13px;font-weight:700;color:var(--q)}
   .date{font-size:12px;color:var(--sub)}
-  .text{white-space:pre-wrap;word-break:break-word;font-size:15px}
+  .text{white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.9}
+  .kw{padding:1px 5px;border-radius:6px;font-weight:750;margin:0 1px}
+  .kw-emphasis{color:#ff5c7a;background:rgba(255,92,122,.14);box-shadow:inset 0 -1px 0 rgba(255,92,122,.5)}
+  .kw-number{color:#ffcb6b;background:rgba(255,203,107,.13)}
+  .kw-domain{color:#82d2ff;background:rgba(130,210,255,.12)}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:16px;font-size:12px;color:var(--sub)}
+  .legend .kw{font-size:11px;font-weight:700}
   .daygroup{margin-bottom:30px}
   .daytitle{
     display:flex;align-items:center;gap:12px;font-size:17px;font-weight:600;
@@ -77,6 +83,12 @@
     <div class="brand"><span class="dot"></span><h1>复盘系统 · 记录看板</h1></div>
     <div class="sub">问题与每日陈述，一处浏览 · 数据来自本地记录文件</div>
     <div class="stats" id="stats"></div>
+    <div class="legend" id="legend">
+      <span>关键信息：</span>
+      <span><span class="kw kw-emphasis">强调</span> 重点/注意</span>
+      <span><span class="kw kw-number">120亿</span> 数字金额</span>
+      <span><span class="kw kw-domain">量能</span> 领域术语</span>
+    </div>
   </header>
 
   <div class="tabs" role="tablist">
@@ -87,11 +99,11 @@
   <section class="panel active" id="p-q" role="tabpanel"></section>
   <section class="panel" id="p-d" role="tabpanel"></section>
 
-  <footer>由 scripts/build_gallery.py 生成 · 记录变更后重新运行即可刷新</footer>
+  <footer>由 scripts/build_gallery.py 生成 · 关键信息由 scripts/highlight.py 提取 · 记录变更后重新运行即可刷新</footer>
 </div>
 
 <script>
-const DATA = {"questions": [{"id": "Q001", "date": "2026-12-10", "text": "精炼问题：当前的气运是什么，未来一周或未来一个月等未来日子里气运将是什么？气运指股票所处的周期、环境、大背景、大情形——即股票处于春夏秋冬哪个季节、处于下跌趋势、震荡趋势还是上升趋势；也可用\"财运\"\"行情\"\"大行情\"等字眼表述，含义相同。"}], "daily": [], "stats": {"questions": 1, "days": 0, "notes": 0}};
+const DATA = {"questions": [{"id": "Q001", "date": "2026-12-10", "text": "精炼问题：当前的气运是什么，未来一周或未来一个月等未来日子里气运将是什么？气运指股票所处的周期、环境、大背景、大情形——即股票处于春夏秋冬哪个季节、处于下跌趋势、震荡趋势还是上升趋势；也可用\"财运\"\"行情\"\"大行情\"等字眼表述，含义相同。", "keywords": [{"term": "震荡", "kind": "domain"}, {"term": "趋势", "kind": "domain"}]}], "daily": [], "stats": {"questions": 1, "days": 0, "notes": 0, "keywords": 2}};
 
 function el(tag, cls, text){
   const n = document.createElement(tag);
@@ -103,7 +115,7 @@ function el(tag, cls, text){
 function renderStats(){
   const box = document.getElementById('stats');
   const s = DATA.stats;
-  [['问题', s.questions], ['记录天数', s.days], ['陈述条数', s.notes]].forEach(([label, val])=>{
+  [['问题', s.questions], ['记录天数', s.days], ['陈述条数', s.notes], ['关键信息', s.keywords]].forEach(([label, val])=>{
     const c = el('div','stat');
     c.appendChild(el('b','',String(val)));
     c.appendChild(el('span','',label));
@@ -111,6 +123,38 @@ function renderStats(){
   });
   document.getElementById('bq').textContent = s.questions;
   document.getElementById('bd').textContent = s.notes;
+}
+
+// 安全渲染高亮：用 DOM 节点拼接，绝不拼 innerHTML，防止文本注入
+function textWithKeywords(text, keywords){
+  const box = el('div','text');
+  if(!keywords || !keywords.length){ box.textContent = text; return box; }
+  // 按长度降序，长词优先，避免短词抢先匹配子串
+  const kws = keywords.filter(k=>k && k.term).slice().sort((a,b)=>b.term.length-a.term.length);
+  let pos = 0;
+  while(pos < text.length){
+    let hit = null;
+    for(const k of kws){
+      const i = text.indexOf(k.term, pos);
+      if(i === pos){ hit = k; break; }               // 从当前位置精确命中
+    }
+    if(!hit){
+      // 没有词正好从 pos 开始，找最近的下一个命中，把中间普通文本先输出
+      let next = text.length, nk = null;
+      for(const k of kws){
+        const i = text.indexOf(k.term, pos);
+        if(i !== -1 && i < next){ next = i; nk = k; }
+      }
+      box.appendChild(document.createTextNode(text.slice(pos, next)));
+      if(nk === null) break;
+      hit = nk;
+      pos = next;
+    }
+    const mk = el('mark','kw kw-' + hit.kind, hit.term);
+    box.appendChild(mk);
+    pos += hit.term.length;
+  }
+  return box;
 }
 
 function renderQuestions(){
@@ -128,7 +172,7 @@ function renderQuestions(){
     h.appendChild(el('span','qid',q.id));
     h.appendChild(el('span','date',q.date));
     c.appendChild(h);
-    c.appendChild(el('div','text',q.text));
+    c.appendChild(textWithKeywords(q.text, q.keywords));
     box.appendChild(c);
   });
 }
@@ -148,7 +192,7 @@ function renderDaily(){
     d.entries.forEach(en=>{
       const item = el('div','entry');
       item.appendChild(el('div','etime',en.time));
-      item.appendChild(el('div','text',en.text));
+      item.appendChild(textWithKeywords(en.text, en.keywords));
       g.appendChild(item);
     });
     box.appendChild(g);

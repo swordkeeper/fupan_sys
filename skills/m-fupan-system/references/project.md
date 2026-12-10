@@ -7,5 +7,5 @@
 - 互动流水：`docs/互动记录/互动流水.md`
 - 问题库：`问题记录/问题清单.md`
 - 每日陈述：`每日陈述/YYYY/MM/YYYY-MM-DD.md`
-- 看板：`复盘看板.html`，生成脚本 `scripts/build_gallery.py`
+- 看板：`复盘看板.html`，生成脚本 `scripts/build_gallery.py`，关键词提取程序 `scripts/highlight.py`（三类高亮：强调/数字/领域术语）
 - skill 源：本项目 `skills/m-fupan-system/`，安装脚本 `scripts/install.py`

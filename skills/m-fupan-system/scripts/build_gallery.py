@@ -12,16 +12,24 @@ import re
 import sys
 from pathlib import Path
 
-# 项目根目录：优先命令行 --root / 环境变量 FUPAN_ROOT，默认 E:/fupan_sys
-def _find_root():
+from highlight import extract_keywords
+
+
+def _find_root() -> Path:
+    """项目根：命令行 --root > 环境变量 FUPAN_ROOT > 自动探测 > E:/fupan_sys。"""
     if "--root" in sys.argv:
-        idx = sys.argv.index("--root")
-        if idx + 1 < len(sys.argv):
-            return Path(sys.argv[idx + 1])
+        i = sys.argv.index("--root")
+        if i + 1 < len(sys.argv):
+            return Path(sys.argv[i + 1])
     env = os.environ.get("FUPAN_ROOT")
     if env:
         return Path(env)
+    here = Path(__file__).resolve().parent
+    for candidate in (here.parent, here):
+        if (candidate / "问题记录").exists():
+            return candidate
     return Path("E:/fupan_sys")
+
 
 ROOT = _find_root()
 Q_FILE = ROOT / "问题记录" / "问题清单.md"
@@ -100,6 +108,12 @@ def parse_daily() -> list[dict]:
 def main():
     questions = parse_questions()
     daily = parse_daily()
+    # 用 highlight 程序为每条记录提取关键词，随数据一起写入页面
+    for q in questions:
+        q["keywords"] = extract_keywords(q["text"])
+    for d in daily:
+        for entry in d["entries"]:
+            entry["keywords"] = extract_keywords(entry["text"])
     payload = {
         "questions": questions,
         "daily": daily,
@@ -107,13 +121,16 @@ def main():
             "questions": len(questions),
             "days": len(daily),
             "notes": sum(len(d["entries"]) for d in daily),
+            "keywords": sum(len(q["keywords"]) for q in questions)
+                        + sum(len(e["keywords"]) for d in daily for e in d["entries"]),
         },
     }
     data_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
     html = TEMPLATE.replace("/*__DATA__*/", data_json)
     OUT.write_text(html, encoding="utf-8")
     print(f"OK -> {OUT}")
-    print(f"questions={len(questions)} days={len(daily)} notes={payload['stats']['notes']}")
+    print(f"questions={len(questions)} days={len(daily)} "
+          f"notes={payload['stats']['notes']} keywords={payload['stats']['keywords']}")
 
 
 TEMPLATE = r"""<!DOCTYPE html>
@@ -170,7 +187,13 @@ TEMPLATE = r"""<!DOCTYPE html>
   .q-head,.d-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
   .qid{font-family:ui-monospace,Consolas,monospace;font-size:13px;font-weight:700;color:var(--q)}
   .date{font-size:12px;color:var(--sub)}
-  .text{white-space:pre-wrap;word-break:break-word;font-size:15px}
+  .text{white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.9}
+  .kw{padding:1px 5px;border-radius:6px;font-weight:750;margin:0 1px}
+  .kw-emphasis{color:#ff5c7a;background:rgba(255,92,122,.14);box-shadow:inset 0 -1px 0 rgba(255,92,122,.5)}
+  .kw-number{color:#ffcb6b;background:rgba(255,203,107,.13)}
+  .kw-domain{color:#82d2ff;background:rgba(130,210,255,.12)}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:16px;font-size:12px;color:var(--sub)}
+  .legend .kw{font-size:11px;font-weight:700}
   .daygroup{margin-bottom:30px}
   .daytitle{
     display:flex;align-items:center;gap:12px;font-size:17px;font-weight:600;
@@ -195,6 +218,12 @@ TEMPLATE = r"""<!DOCTYPE html>
     <div class="brand"><span class="dot"></span><h1>复盘系统 · 记录看板</h1></div>
     <div class="sub">问题与每日陈述，一处浏览 · 数据来自本地记录文件</div>
     <div class="stats" id="stats"></div>
+    <div class="legend" id="legend">
+      <span>关键信息：</span>
+      <span><span class="kw kw-emphasis">强调</span> 重点/注意</span>
+      <span><span class="kw kw-number">120亿</span> 数字金额</span>
+      <span><span class="kw kw-domain">量能</span> 领域术语</span>
+    </div>
   </header>
 
   <div class="tabs" role="tablist">
@@ -205,7 +234,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   <section class="panel active" id="p-q" role="tabpanel"></section>
   <section class="panel" id="p-d" role="tabpanel"></section>
 
-  <footer>由 scripts/build_gallery.py 生成 · 记录变更后重新运行即可刷新</footer>
+  <footer>由 scripts/build_gallery.py 生成 · 关键信息由 scripts/highlight.py 提取 · 记录变更后重新运行即可刷新</footer>
 </div>
 
 <script>
@@ -221,7 +250,7 @@ function el(tag, cls, text){
 function renderStats(){
   const box = document.getElementById('stats');
   const s = DATA.stats;
-  [['问题', s.questions], ['记录天数', s.days], ['陈述条数', s.notes]].forEach(([label, val])=>{
+  [['问题', s.questions], ['记录天数', s.days], ['陈述条数', s.notes], ['关键信息', s.keywords]].forEach(([label, val])=>{
     const c = el('div','stat');
     c.appendChild(el('b','',String(val)));
     c.appendChild(el('span','',label));
@@ -229,6 +258,38 @@ function renderStats(){
   });
   document.getElementById('bq').textContent = s.questions;
   document.getElementById('bd').textContent = s.notes;
+}
+
+// 安全渲染高亮：用 DOM 节点拼接，绝不拼 innerHTML，防止文本注入
+function textWithKeywords(text, keywords){
+  const box = el('div','text');
+  if(!keywords || !keywords.length){ box.textContent = text; return box; }
+  // 按长度降序，长词优先，避免短词抢先匹配子串
+  const kws = keywords.filter(k=>k && k.term).slice().sort((a,b)=>b.term.length-a.term.length);
+  let pos = 0;
+  while(pos < text.length){
+    let hit = null;
+    for(const k of kws){
+      const i = text.indexOf(k.term, pos);
+      if(i === pos){ hit = k; break; }               // 从当前位置精确命中
+    }
+    if(!hit){
+      // 没有词正好从 pos 开始，找最近的下一个命中，把中间普通文本先输出
+      let next = text.length, nk = null;
+      for(const k of kws){
+        const i = text.indexOf(k.term, pos);
+        if(i !== -1 && i < next){ next = i; nk = k; }
+      }
+      box.appendChild(document.createTextNode(text.slice(pos, next)));
+      if(nk === null) break;
+      hit = nk;
+      pos = next;
+    }
+    const mk = el('mark','kw kw-' + hit.kind, hit.term);
+    box.appendChild(mk);
+    pos += hit.term.length;
+  }
+  return box;
 }
 
 function renderQuestions(){
@@ -246,7 +307,7 @@ function renderQuestions(){
     h.appendChild(el('span','qid',q.id));
     h.appendChild(el('span','date',q.date));
     c.appendChild(h);
-    c.appendChild(el('div','text',q.text));
+    c.appendChild(textWithKeywords(q.text, q.keywords));
     box.appendChild(c);
   });
 }
@@ -266,7 +327,7 @@ function renderDaily(){
     d.entries.forEach(en=>{
       const item = el('div','entry');
       item.appendChild(el('div','etime',en.time));
-      item.appendChild(el('div','text',en.text));
+      item.appendChild(textWithKeywords(en.text, en.keywords));
       g.appendChild(item);
     });
     box.appendChild(g);
