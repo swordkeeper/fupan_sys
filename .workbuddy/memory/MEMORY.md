@@ -21,4 +21,8 @@
 - 归入任一信息流后，仍按上方铁律在 `docs/互动记录/互动流水.md` 追加一条。
 - 完整协议见 `docs/处理规范/口语精炼与记录协议.md`；需求见 `docs/需求规格/`。
 
+## 项目 Skill
+
+- 自带 skill「M-复盘系统」（技术名 `m-fupan-system`）：源 `skills/m-fupan-system/`，分发包 `skills/dist/m-fupan-system.skill`，安装到 `~/.workbuddy/skills/m-fupan-system/`（脚本 `scripts/install.py`）。触发词记录 + 生成并打开看板，跨电脑随 Git 恢复。详见 `skills/README.md`。
+
 详细规则见根目录 `AGENTS.md`；文档索引见 `docs/README.md`。
