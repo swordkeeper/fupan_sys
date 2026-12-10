@@ -38,7 +38,8 @@ D_DIR = ROOT / "每日陈述"
 ANNO_FILE = ROOT / "标注" / "annotations.json"
 OUT = ROOT / "复盘看板.html"
 
-QUESTION_RE = re.compile(r"^###\s+Q(\d+)\s*[·\-]\s*(\d{4}-\d{2}-\d{2})\s*$")
+QUESTION_RE = re.compile(
+    r"^###\s+Q(\d+)\s*[·\-]\s*(\d{4}-\d{2}-\d{2})(?:\s*[·\-]\s*([★☆]{1,5}))?\s*$")
 DAILY_FILE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\.md$")
 ENTRY_RE = re.compile(r"^##\s+第\s*\d+\s*条\s*[·\-]\s*(\d{1,2}:\d{2})\s*$")
 
@@ -55,7 +56,9 @@ def parse_questions() -> list[dict]:
     for line in Q_FILE.read_text(encoding="utf-8").splitlines():
         m = QUESTION_RE.match(line.strip())
         if m:
-            cur = {"id": "Q" + m.group(1), "date": m.group(2), "lines": []}
+            stars = (m.group(3) or "").count("★") or 3      # 未标注等级默认 3 星
+            stars = max(1, min(5, stars))
+            cur = {"id": "Q" + m.group(1), "date": m.group(2), "stars": stars, "lines": []}
             items.append(cur)
             continue
         if cur is None:
@@ -256,6 +259,9 @@ TEMPLATE = r"""<!DOCTYPE html>
   .q-head,.d-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
   .qid{font-family:ui-monospace,Consolas,monospace;font-size:13px;font-weight:700;color:var(--q)}
   .date{font-size:12px;color:var(--sub)}
+  .stars{font-size:13px;letter-spacing:2px;line-height:1}
+  .stars .on{color:#ffb52e}
+  .stars .off{color:rgba(255,255,255,.16)}
   .text{white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.9}
   .kw{padding:1px 5px;border-radius:6px;font-weight:750;margin:0 1px}
   .mk-core{
@@ -291,7 +297,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 <div class="wrap">
   <header>
     <div class="brand"><span class="dot"></span><h1>复盘系统 · 记录看板</h1></div>
-    <div class="sub">问题与每日陈述，一处浏览 · 数据来自本地记录文件</div>
+    <div class="sub">问题与每日陈述，一处浏览 · 数据来自本地记录文件 · 问题星级为重要度（默认 3 星）</div>
     <div class="stats" id="stats"></div>
     <div class="legend" id="legend">
       <span>专家标注：</span>
@@ -319,6 +325,15 @@ function el(tag, cls, text){
   if(cls) n.className = cls;
   if(text !== undefined) n.textContent = text;
   return n;
+}
+
+// 问题星级：1–5，5 最重要；未标注按默认 3 星
+function starsEl(n){
+  const s = el('span','stars');
+  s.appendChild(el('span','on','★'.repeat(n)));
+  s.appendChild(el('span','off','☆'.repeat(5 - n)));
+  s.title = '重要度 ' + n + ' / 5';
+  return s;
 }
 
 function renderStats(){
@@ -375,6 +390,7 @@ function renderQuestions(){
     const h = el('div','q-head');
     h.appendChild(el('span','qid',q.id));
     h.appendChild(el('span','date',q.date));
+    h.appendChild(starsEl(q.stars));
     if(!q.annotated) h.appendChild(el('span','tag-na','待标注'));
     c.appendChild(h);
     c.appendChild(renderRich(q.text, q.spans));
