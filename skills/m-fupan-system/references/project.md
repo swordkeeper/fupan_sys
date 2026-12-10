@@ -9,5 +9,5 @@
 - 问题库：`问题记录/问题清单.md`
 - 每日陈述：`每日陈述/YYYY/MM/YYYY-MM-DD.md`
 - 看板：`复盘看板.html`，生成脚本 `scripts/build_gallery.py`（只渲染标注，不做关键词提取）
-- 专家标注：`标注/annotations.json`（core 核心重点 / key 关键细节，只存原文片段）
+- 专家标注：`标注/问题标注.json`（问题）与 `标注/每日标注.json`（每日陈述），分开存放；core 核心重点 / key 关键细节，只存原文片段
 - skill 源：本项目 `skills/m-fupan-system/`，安装脚本 `scripts/install.py`

@@ -6,7 +6,8 @@
       python scripts/build_gallery.py --keys     # 列出可标注的键
       python scripts/build_gallery.py --strict   # 有未标注记录则非零退出
 输出：复盘看板.html（项目根目录）
-重点高亮只来自 标注/annotations.json（专家标注），脚本不做关键词提取。
+重点高亮只来自专家标注：标注/问题标注.json（问题）与 标注/每日标注.json（每日陈述）；
+两份分开存放，脚本只做渲染，不做关键词提取。
 不写入任何示例数据，内容全部来自真实记录文件。
 """
 import json
@@ -35,7 +36,9 @@ def _find_root() -> Path:
 ROOT = _find_root()
 Q_FILE = ROOT / "问题记录" / "问题清单.md"
 D_DIR = ROOT / "每日陈述"
-ANNO_FILE = ROOT / "标注" / "annotations.json"
+Q_ANNO_FILE = ROOT / "标注" / "问题标注.json"
+D_ANNO_FILE = ROOT / "标注" / "每日标注.json"
+LEGACY_ANNO_FILE = ROOT / "标注" / "annotations.json"
 OUT = ROOT / "复盘看板.html"
 
 QUESTION_RE = re.compile(
@@ -110,19 +113,39 @@ def parse_daily() -> list[dict]:
     return days
 
 
-def load_annotations() -> dict:
-    """读取专家标注文件。标注只存原文片段与级别，不含任何评论或改写。
-
-    结构：
-        {"questions": {"Q001": {"spans": [{"t": "原文片段", "level": "core"}]}},
-         "daily":     {"2026-12-10|15:29": {"spans": [...]}}}
-    """
-    if not ANNO_FILE.exists():
-        return {"questions": {}, "daily": {}}
-    data = json.loads(ANNO_FILE.read_text(encoding="utf-8"))
-    data.setdefault("questions", {})
-    data.setdefault("daily", {})
+def _load_records(path: Path) -> dict:
+    """读一个标注文件，返回 {"键": {"spans": [...]}}。"""
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return {}
+    if "records" in data:
+        rec = data.get("records")
+        return rec if isinstance(rec, dict) else {}
     return data
+
+
+def load_annotations() -> dict:
+    """读取专家标注。问题与每日陈述分两个文件存放，互不干扰。
+
+    标注只存原文片段与级别，不含任何评论或改写。
+        问题：标注/问题标注.json  {"records": {"Q001": {"spans": [...]}}}
+        每日：标注/每日标注.json  {"records": {"2026-12-10|15:29": {"spans": [...]}}}
+    旧版单文件 标注/annotations.json（questions/daily 两个键）仍可兼容读取。
+    """
+    questions = _load_records(Q_ANNO_FILE)
+    daily = _load_records(D_ANNO_FILE)
+
+    if LEGACY_ANNO_FILE.exists():
+        legacy = _load_records(LEGACY_ANNO_FILE)
+        if legacy:
+            print("[提示] 检测到旧标注文件 标注/annotations.json，已兼容读取；"
+                  "建议拆到 问题标注.json / 每日标注.json 后删除旧文件。", file=sys.stderr)
+            questions.update(legacy.get("questions") or {})
+            daily.update(legacy.get("daily") or {})
+
+    return {"questions": questions, "daily": daily}
 
 
 def daily_key(date: str, time: str) -> str:
@@ -325,7 +348,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   <section class="panel active" id="p-q" role="tabpanel"></section>
   <section class="panel" id="p-d" role="tabpanel"></section>
 
-  <footer>由 scripts/build_gallery.py 生成 · 重点由专家逐条挑选，存于 标注/annotations.json · 脚本只做渲染</footer>
+  <footer>由 scripts/build_gallery.py 生成 · 重点由专家逐条挑选，存于 标注/问题标注.json 与 标注/每日标注.json · 脚本只做渲染</footer>
 </div>
 
 <script>
