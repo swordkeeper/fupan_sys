@@ -2,8 +2,11 @@
 # -*- coding: utf-8 -*-
 """把问题清单与每日陈述 Markdown 解析成自包含单文件 HTML 看板。
 
-用法：python scripts/build_gallery.py
+用法：python scripts/build_gallery.py            # 生成看板
+      python scripts/build_gallery.py --keys     # 列出可标注的键
+      python scripts/build_gallery.py --strict   # 有未标注记录则非零退出
 输出：复盘看板.html（项目根目录）
+重点高亮只来自 标注/annotations.json（专家标注），脚本不做关键词提取。
 不写入任何示例数据，内容全部来自真实记录文件。
 """
 import json
@@ -186,6 +189,17 @@ def main():
     print(f"questions={payload['stats']['questions']} days={payload['stats']['days']} "
           f"notes={payload['stats']['notes']} marks={payload['stats']['marks']} "
           f"annotated={payload['stats']['annotated']}/{payload['stats']['total']}")
+
+    if "--strict" in sys.argv:
+        pending = [q["id"] for q in questions if not q["annotated"]]
+        pending += [daily_key(d["date"], e["time"])
+                    for d in daily for e in d["entries"] if not e["annotated"]]
+        if pending:
+            print("", file=sys.stderr)
+            print("[待标注] 以下记录尚未由专家标注，请立即补标注：", file=sys.stderr)
+            for p in pending:
+                print("  - " + p, file=sys.stderr)
+            sys.exit(1)
 
 
 TEMPLATE = r"""<!DOCTYPE html>
